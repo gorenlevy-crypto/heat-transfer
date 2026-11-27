@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from About import About
+from GraphWindow import GraphWindow
 
 # the folder of this file - so style.qss and the images are found no matter where we run from
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +29,7 @@ class HeatTransfer(QWidget):
 
         # the other windows - created the first time they are opened
         self.about_window = None
+        self.graph_window = None
 
         self.setupUI()
 
@@ -90,6 +92,7 @@ class HeatTransfer(QWidget):
         self.start_stop_button.setCheckable(True)   # toggle button - pressed (running) / released (stopped)
 
         self.graphs_button = QPushButton("Graphs")
+        self.graphs_button.clicked.connect(self.open_graph_window)
         self.about_button = QPushButton("About")
         self.about_button.clicked.connect(self.open_about_window)
 
@@ -149,6 +152,13 @@ class HeatTransfer(QWidget):
         main_layout.addLayout(status_layout)
 
     # ---------------- the other windows ----------------
+
+    def open_graph_window(self):
+        if self.graph_window is None:
+            self.graph_window = GraphWindow(self)   # the graph window gets the main window to reach the data
+        self.graph_window.show()
+        self.graph_window.raise_()
+        self.graph_window.activateWindow()
 
     def open_about_window(self):
         if self.about_window is None:
