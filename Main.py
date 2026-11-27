@@ -1,13 +1,14 @@
 import os
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QSlider, QDoubleSpinBox, QFrame,
     QGridLayout, QHBoxLayout, QVBoxLayout,
 )
 
+from Body import Body
 from About import About
 from GraphWindow import GraphWindow
 
@@ -17,6 +18,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MIN_TEMPERATURE = 0.0    # °C
 MAX_TEMPERATURE = 200.0  # °C
 SLIDER_STEPS_PER_DEGREE = 10   # the sliders move in steps of 0.1 °C
+
+TIMER_INTERVAL_MS = 50   # the timer runs one physics step every 50 ms (20 times a second)
+STEP_ACCURACY = 0.1      # in one step the temperature gap may shrink by 10% at most (see time_step)
 
 
 class HeatTransfer(QWidget):
@@ -31,7 +35,27 @@ class HeatTransfer(QWidget):
         self.about_window = None
         self.graph_window = None
 
+        # the simulation
+        self.body1 = None
+        self.body2 = None
+        self.simulation_time = 0.0    # seconds since Start was pressed
+        self.experiment_number = 0    # how many times Start was pressed
+
+        # the data of the last experiment - for the graph and the CSV file
+        self.time_history = []
+        self.body1_temp_history = []
+        self.body2_temp_history = []
+
+        # the timer that runs the physics steps
+        self.timer = QTimer(self)
+        self.timer.setInterval(TIMER_INTERVAL_MS)
+        self.timer.timeout.connect(self.timer_method)
+
         self.setupUI()
+
+        # show the start values (number + color) of both bodies
+        self.left_temperature_changed()
+        self.right_temperature_changed()
 
     def setupUI(self):
         # ---------- title ----------
@@ -44,7 +68,9 @@ class HeatTransfer(QWidget):
 
         # ---------- temperature sliders (the only way to change a temperature) ----------
         self.left_slider = self.create_temperature_slider(MAX_TEMPERATURE)
+        self.left_slider.valueChanged.connect(self.left_temperature_changed)
         self.right_slider = self.create_temperature_slider(MIN_TEMPERATURE)
+        self.right_slider.valueChanged.connect(self.right_temperature_changed)
 
         # ---------- the two bodies ----------
         self.left_body = self.create_body_label("Body 1")
@@ -55,6 +81,7 @@ class HeatTransfer(QWidget):
         self.conductivity_label.setObjectName("fieldLabel")
         self.conductivity_label.setAlignment(Qt.AlignCenter)
         self.conductivity_field = self.create_number_field(0.01, 1000.0, 1.0, 2, " J/s°C", 0.1)
+        self.conductivity_field.valueChanged.connect(self.conductivity_changed)
 
         self.heat_bar = QFrame()
         self.heat_bar.setObjectName("heatBar")
@@ -90,6 +117,7 @@ class HeatTransfer(QWidget):
         self.start_stop_button = QPushButton("Start")
         self.start_stop_button.setObjectName("startButton")
         self.start_stop_button.setCheckable(True)   # toggle button - pressed (running) / released (stopped)
+        self.start_stop_button.clicked.connect(self.start_stop_button_method)
 
         self.graphs_button = QPushButton("Graphs")
         self.graphs_button.clicked.connect(self.open_graph_window)
@@ -151,7 +179,135 @@ class HeatTransfer(QWidget):
         main_layout.addWidget(self.card)
         main_layout.addLayout(status_layout)
 
-    # ---------------- the other windows ----------------
+    def left_temperature_changed(self):
+        temperature = self.left_slider.value() / SLIDER_STEPS_PER_DEGREE
+        self.show_body_temperature(temperature, self.left_temperature_field, self.left_body)
+        self.update_heat_bar(temperature, self.right_temperature_field.value())
+
+    def right_temperature_changed(self):
+        temperature = self.right_slider.value() / SLIDER_STEPS_PER_DEGREE
+        self.show_body_temperature(temperature, self.right_temperature_field, self.right_body)
+        self.update_heat_bar(self.left_temperature_field.value(), temperature)
+
+    def conductivity_changed(self):
+        self.update_heat_bar(self.left_temperature_field.value(), self.right_temperature_field.value())
+
+    def start_stop_button_method(self):
+        if self.start_stop_button.isChecked():
+            self.body1 = Body(self.left_mass_field.value(),
+                              self.left_heat_capacity_field.value(),
+                              self.left_temperature_field.value())
+            self.body2 = Body(self.right_mass_field.value(),
+                              self.right_heat_capacity_field.value(),
+                              self.right_temperature_field.value())
+
+            # the data of the previous experiment is not needed anymore
+            self.simulation_time = 0.0
+            self.experiment_number += 1
+            self.time_history = [self.simulation_time]
+            self.body1_temp_history = [self.body1.temperature]
+            self.body2_temp_history = [self.body2.temperature]
+
+            self.set_inputs_enabled(False)
+            self.start_stop_button.setText("Stop")
+            self.time_label.setText("Time: 0.00 s")
+            self.status_label.setText(f"Experiment {self.experiment_number} is running...")
+            self.timer.start()
+        else:
+            # released - stop the timer
+            self.stop_simulation(f"Experiment {self.experiment_number} was stopped "
+                                 f"after {self.simulation_time:.2f} s.")
+
+    def stop_simulation(self, message):
+        self.timer.stop()
+        self.start_stop_button.setChecked(False)   # also when the simulation stops by itself
+        self.start_stop_button.setText("Start")
+        self.set_inputs_enabled(True)
+        self.status_label.setText(message)
+
+    def timer_method(self):
+        dt = self.time_step()
+        conductivity = self.conductivity_field.value()
+
+        heat_current1 = conductivity * (self.body2.temperature - self.body1.temperature)
+        heat_current2 = conductivity * (self.body1.temperature - self.body2.temperature)
+
+        heat1 = heat_current1 * dt
+        heat2 = heat_current2 * dt
+
+        new_temperature1 = self.body1.add_heat(heat1)
+        new_temperature2 = self.body2.add_heat(heat2)
+        self.simulation_time += dt
+
+        self.time_history.append(self.simulation_time)
+        self.body1_temp_history.append(new_temperature1)
+        self.body2_temp_history.append(new_temperature2)
+
+        self.move_slider(self.left_slider, new_temperature1)
+        self.move_slider(self.right_slider, new_temperature2)
+        self.show_body_temperature(new_temperature1, self.left_temperature_field, self.left_body)
+        self.show_body_temperature(new_temperature2, self.right_temperature_field, self.right_body)
+        self.update_heat_bar(new_temperature1, new_temperature2)
+        self.time_label.setText(f"Time: {self.simulation_time:.2f} s")
+
+    def time_step(self):
+        """
+        Δt of one physics step, in seconds - normally the time between two timer ticks.
+        In every step the gap between the temperatures shrinks by σ·Δt·(1/(m1·c1) + 1/(m2·c2)) of itself.
+        If the step is too big the bodies would "jump over" each other, so when the bodies are very
+        light (or the bar conducts very well) we use a smaller step - the simulation stays correct.
+        """
+        dt = TIMER_INTERVAL_MS / 1000
+        conductivity = self.conductivity_field.value()
+        heat_capacity1 = self.body1.mass * self.body1.heat_capacity   # m1·c1 in J/°C
+        heat_capacity2 = self.body2.mass * self.body2.heat_capacity   # m2·c2 in J/°C
+        largest_accurate_dt = STEP_ACCURACY / (conductivity * (1 / heat_capacity1 + 1 / heat_capacity2))
+        if dt > largest_accurate_dt:
+            dt = largest_accurate_dt
+        return dt
+
+    def show_body_temperature(self, temperature, temperature_field, body_label):
+        temperature_field.setValue(temperature)
+        body_label.setStyleSheet(f"background-color: {self.temperature_to_color(temperature)};")
+
+    def move_slider(self, slider, temperature):
+        slider.blockSignals(True)
+        slider.setValue(round(temperature * SLIDER_STEPS_PER_DEGREE))
+        slider.blockSignals(False)
+
+    def temperature_to_color(self, temperature):
+        # 0 is black, 200 is red
+        red = round(temperature / MAX_TEMPERATURE * 255)
+        if red < 0:
+            red = 0
+        if red > 255:
+            red = 255
+        return f"rgb({red}, 0, 0)"
+
+    def update_heat_bar(self, left_temperature, right_temperature):
+        left_color = self.temperature_to_color(left_temperature)
+        right_color = self.temperature_to_color(right_temperature)
+        self.heat_bar.setStyleSheet(
+            f"QFrame#heatBar {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, "
+            f"stop:0 {left_color}, stop:1 {right_color}); }}"
+        )
+
+        heat_flow = self.conductivity_field.value() * (left_temperature - right_temperature)  # W, from body 1 to body 2
+        if heat_flow > 0:
+            self.flow_label.setText(f"Heat flow: {heat_flow:.2f} W  (1 → 2)")
+        elif heat_flow < 0:
+            self.flow_label.setText(f"Heat flow: {-heat_flow:.2f} W  (2 → 1)")
+        else:
+            self.flow_label.setText("Heat flow: 0.00 W")
+
+    def set_inputs_enabled(self, enabled):
+        self.left_slider.setEnabled(enabled)
+        self.right_slider.setEnabled(enabled)
+        self.left_mass_field.setEnabled(enabled)
+        self.right_mass_field.setEnabled(enabled)
+        self.left_heat_capacity_field.setEnabled(enabled)
+        self.right_heat_capacity_field.setEnabled(enabled)
+        self.conductivity_field.setEnabled(enabled)
 
     def open_graph_window(self):
         if self.graph_window is None:
@@ -167,7 +323,13 @@ class HeatTransfer(QWidget):
         self.about_window.raise_()
         self.about_window.activateWindow()
 
-    # ---------------- small helpers that build the widgets ----------------
+    def closeEvent(self, event):
+        self.timer.stop()
+        if self.graph_window is not None:
+            self.graph_window.close()
+        if self.about_window is not None:
+            self.about_window.close()
+        event.accept()
 
     def create_temperature_slider(self, temperature):
         slider = QSlider(Qt.Vertical)
@@ -196,7 +358,6 @@ class HeatTransfer(QWidget):
         return field
 
     def create_temperature_field(self, temperature):
-        """A number field that only shows the temperature - it is changed by the slider."""
         field = self.create_number_field(MIN_TEMPERATURE, MAX_TEMPERATURE, temperature, 1, " °C", 0.1)
         field.setObjectName("temperatureField")
         field.setReadOnly(True)              # the up/down buttons are hidden in style.qss
