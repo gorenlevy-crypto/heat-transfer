@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QSlider, QDoubleSpinBox, QFrame,
-    QGridLayout, QHBoxLayout, QVBoxLayout,
+    QComboBox, QCheckBox, QGridLayout, QHBoxLayout, QVBoxLayout,
 )
 
 from Body import Body
@@ -21,6 +21,30 @@ SLIDER_STEPS_PER_DEGREE = 10   # the sliders move in steps of 0.1 °C
 
 TIMER_INTERVAL_MS = 50   # the timer runs one physics step every 50 ms (20 times a second)
 STEP_ACCURACY = 0.1      # in one step the temperature gap may shrink by 10% at most (see time_step)
+EQUAL_TEMPERATURES_TOLERANCE = 0.05   # °C - closer than this counts as "equal" for the automatic stop
+ARROW_TICKS = 3          # the arrows on the bar move one place every 3 timer ticks
+ARROW_CELLS = 12         # how many characters wide the moving arrows are
+
+# the specific heat of common materials in J/(kg·°C). None = "Custom" - the user types the value
+MATERIALS = {
+    "Custom": None,
+    "Water": 4186,
+    "Wood": 1700,
+    "Aluminum": 897,
+    "Glass": 840,
+    "Iron": 450,
+    "Copper": 385,
+    "Silver": 235,
+    "Lead": 128,
+}
+
+# how many seconds of the experiment pass in one real second
+SPEEDS = {
+    "x1 (real time)": 1,
+    "x10": 10,
+    "x100": 100,
+    "x1000": 1000,
+}
 
 
 class HeatTransfer(QWidget):
@@ -40,6 +64,7 @@ class HeatTransfer(QWidget):
         self.body2 = None
         self.simulation_time = 0.0    # seconds since Start was pressed
         self.experiment_number = 0    # how many times Start was pressed
+        self.animation_tick = 0       # counts the timer ticks - moves the arrows on the bar
 
         # the data of the last experiment - for the graph and the CSV file
         self.time_history = []
@@ -64,6 +89,7 @@ class HeatTransfer(QWidget):
         self.title_label.setObjectName("title")
         self.subtitle_label = QLabel("Two bodies exchange heat through a conducting bar. "
                                      "Set the temperatures with the sliders and press Start.")
+        self.subtitle_label.setWordWrap(True)
         self.subtitle_label.setObjectName("subtitle")
 
         # ---------- temperature sliders (the only way to change a temperature) ----------
@@ -81,6 +107,8 @@ class HeatTransfer(QWidget):
         self.conductivity_label.setObjectName("fieldLabel")
         self.conductivity_label.setAlignment(Qt.AlignCenter)
         self.conductivity_field = self.create_number_field(0.01, 1000.0, 1.0, 2, " J/s°C", 0.1)
+        self.conductivity_field.setToolTip("How many joules pass through the bar every second\n"
+                                           "for every 1 °C of difference between the bodies")
         self.conductivity_field.valueChanged.connect(self.conductivity_changed)
 
         self.heat_bar = QFrame()
@@ -112,6 +140,20 @@ class HeatTransfer(QWidget):
         self.right_mass_field = self.create_number_field(0.01, 1000.0, 10.0, 2, " kg", 0.5)
         self.left_heat_capacity_field = self.create_number_field(0.01, 10000.0, 0.4, 2, " J/kg°C", 0.1)
         self.right_heat_capacity_field = self.create_number_field(0.01, 10000.0, 0.4, 2, " J/kg°C", 0.1)
+
+        # bonus - choose a material instead of typing its heat capacity
+        self.left_material_combo = self.create_material_combo()
+        self.left_material_combo.currentIndexChanged.connect(self.left_material_changed)
+        self.right_material_combo = self.create_material_combo()
+        self.right_material_combo.currentIndexChanged.connect(self.right_material_changed)
+
+        # bonus - a heater inside every body (0 W = off). It can be changed while the simulation runs
+        self.left_heater_field = self.create_number_field(0.0, 5000.0, 0.0, 1, " W", 10.0)
+        self.left_heater_field.setToolTip("A heater inside Body 1 - joules added every second.\n"
+                                          "It can be changed while the simulation runs.")
+        self.right_heater_field = self.create_number_field(0.0, 5000.0, 0.0, 1, " W", 10.0)
+        self.right_heater_field.setToolTip("A heater inside Body 2 - joules added every second.\n"
+                                           "It can be changed while the simulation runs.")
 
         # ---------- buttons ----------
         self.start_stop_button = QPushButton("Start")
@@ -147,17 +189,40 @@ class HeatTransfer(QWidget):
         grid.addWidget(self.right_body, 0, 3)
         grid.addWidget(self.right_slider, 0, 4, Qt.AlignHCenter)
 
-        left_labels = ["Temp.", "Mass", "H. Cap."]
-        left_fields = [self.left_temperature_field, self.left_mass_field, self.left_heat_capacity_field]
-        right_fields = [self.right_temperature_field, self.right_mass_field, self.right_heat_capacity_field]
-        for row in range(len(left_labels)):
-            grid.addWidget(self.create_field_label(left_labels[row]), row + 1, 0)
+        field_names = ["Material", "Temp.", "Mass", "H. Cap.", "Heater"]
+        left_fields = [self.left_material_combo, self.left_temperature_field, self.left_mass_field,
+                       self.left_heat_capacity_field, self.left_heater_field]
+        right_fields = [self.right_material_combo, self.right_temperature_field, self.right_mass_field,
+                        self.right_heat_capacity_field, self.right_heater_field]
+        for row in range(len(field_names)):
+            grid.addWidget(self.create_field_label(field_names[row]), row + 1, 0)
             grid.addWidget(left_fields[row], row + 1, 1)
             grid.addWidget(right_fields[row], row + 1, 3)
-            grid.addWidget(self.create_field_label(left_labels[row]), row + 1, 4)
+            grid.addWidget(self.create_field_label(field_names[row]), row + 1, 4)
 
-        grid.addLayout(buttons_layout, 1, 2, len(left_labels), 1)
+        grid.addLayout(buttons_layout, 1, 2, len(field_names), 1)
         grid.setColumnStretch(2, 1)
+
+        # ---------- bonus - simulation speed and automatic stop ----------
+        self.speed_label = QLabel("Speed")
+        self.speed_label.setObjectName("fieldLabel")
+        self.speed_combo = QComboBox()
+        for speed_name in SPEEDS:
+            self.speed_combo.addItem(speed_name, SPEEDS[speed_name])
+        self.speed_combo.setToolTip("How many seconds of the experiment pass in one real second.\n"
+                                    "Real materials (water, copper...) change slowly - try x100 or x1000.")
+
+        self.auto_stop_checkbox = QCheckBox("Stop automatically when the temperatures are equal")
+        self.auto_stop_checkbox.setChecked(True)
+
+        options_layout = QHBoxLayout()
+        options_layout.setContentsMargins(0, 8, 0, 0)
+        options_layout.setSpacing(10)
+        options_layout.addWidget(self.speed_label)
+        options_layout.addWidget(self.speed_combo)
+        options_layout.addStretch()
+        options_layout.addWidget(self.auto_stop_checkbox)
+        grid.addLayout(options_layout, len(field_names) + 1, 0, 1, 5)
 
         # ---------- status line ----------
         self.time_label = QLabel("Time: 0.00 s")
@@ -191,6 +256,23 @@ class HeatTransfer(QWidget):
 
     def conductivity_changed(self):
         self.update_heat_bar(self.left_temperature_field.value(), self.right_temperature_field.value())
+
+    def left_material_changed(self):
+        self.apply_material(self.left_material_combo, self.left_heat_capacity_field)
+
+    def right_material_changed(self):
+        self.apply_material(self.right_material_combo, self.right_heat_capacity_field)
+
+    def apply_material(self, material_combo, heat_capacity_field):
+        """A material puts its real heat capacity in the field. "Custom" lets the user type any value."""
+        specific_heat = material_combo.currentData()
+        if specific_heat is None:
+            heat_capacity_field.setEnabled(True)
+        else:
+            heat_capacity_field.setValue(specific_heat)
+            heat_capacity_field.setEnabled(False)
+
+    # ---------------- the simulation ----------------
 
     def start_stop_button_method(self):
         if self.start_stop_button.isChecked():
@@ -228,16 +310,19 @@ class HeatTransfer(QWidget):
     def timer_method(self):
         dt = self.time_step()
         conductivity = self.conductivity_field.value()
+        heater_power1 = self.left_heater_field.value()    # W = J/s (bonus)
+        heater_power2 = self.right_heater_field.value()
 
         heat_current1 = conductivity * (self.body2.temperature - self.body1.temperature)
         heat_current2 = conductivity * (self.body1.temperature - self.body2.temperature)
 
-        heat1 = heat_current1 * dt
-        heat2 = heat_current2 * dt
+        heat1 = heat_current1 * dt + heater_power1 * dt   # ΔQ1 = I1·Δt  (+ the heater: P·Δt)
+        heat2 = heat_current2 * dt + heater_power2 * dt   # ΔQ2 = I2·Δt  (+ the heater: P·Δt)
 
         new_temperature1 = self.body1.add_heat(heat1)
         new_temperature2 = self.body2.add_heat(heat2)
         self.simulation_time += dt
+        self.animation_tick += 1
 
         self.time_history.append(self.simulation_time)
         self.body1_temp_history.append(new_temperature1)
@@ -250,14 +335,25 @@ class HeatTransfer(QWidget):
         self.update_heat_bar(new_temperature1, new_temperature2)
         self.time_label.setText(f"Time: {self.simulation_time:.2f} s")
 
+        # ---- bonus - automatic stop ----
+        heaters_are_on = heater_power1 > 0 or heater_power2 > 0
+        if new_temperature1 > MAX_TEMPERATURE or new_temperature2 > MAX_TEMPERATURE:
+            self.stop_simulation(f"A body passed {MAX_TEMPERATURE:.0f} °C (the top of the scale) - "
+                                 f"stopped after {self.simulation_time:.2f} s.")
+        elif (self.auto_stop_checkbox.isChecked() and not heaters_are_on
+              and abs(new_temperature1 - new_temperature2) < EQUAL_TEMPERATURES_TOLERANCE):
+            final_temperature = (new_temperature1 + new_temperature2) / 2
+            self.stop_simulation(f"The temperatures are equal ({final_temperature:.1f} °C) "
+                                 f"after {self.simulation_time:.2f} s - stopped automatically.")
+
     def time_step(self):
         """
-        Δt of one physics step, in seconds - normally the time between two timer ticks.
+        Δt of one physics step, in seconds - the time between two timer ticks, times the chosen speed.
         In every step the gap between the temperatures shrinks by σ·Δt·(1/(m1·c1) + 1/(m2·c2)) of itself.
         If the step is too big the bodies would "jump over" each other, so when the bodies are very
         light (or the bar conducts very well) we use a smaller step - the simulation stays correct.
         """
-        dt = TIMER_INTERVAL_MS / 1000
+        dt = TIMER_INTERVAL_MS / 1000 * self.speed_combo.currentData()
         conductivity = self.conductivity_field.value()
         heat_capacity1 = self.body1.mass * self.body1.heat_capacity   # m1·c1 in J/°C
         heat_capacity2 = self.body2.mass * self.body2.heat_capacity   # m2·c2 in J/°C
@@ -293,20 +389,40 @@ class HeatTransfer(QWidget):
         )
 
         heat_flow = self.conductivity_field.value() * (left_temperature - right_temperature)  # W, from body 1 to body 2
-        if heat_flow > 0:
-            self.flow_label.setText(f"Heat flow: {heat_flow:.2f} W  (1 → 2)")
-        elif heat_flow < 0:
-            self.flow_label.setText(f"Heat flow: {-heat_flow:.2f} W  (2 → 1)")
-        else:
+        if abs(left_temperature - right_temperature) < EQUAL_TEMPERATURES_TOLERANCE:
             self.flow_label.setText("Heat flow: 0.00 W")
+            self.flow_arrows_label.setText("")
+        elif heat_flow > 0:
+            self.flow_label.setText(f"Heat flow: {heat_flow:.2f} W  (1 → 2)")
+            self.flow_arrows_label.setText(self.moving_arrows("›", 1))
+        else:
+            self.flow_label.setText(f"Heat flow: {-heat_flow:.2f} W  (2 → 1)")
+            self.flow_arrows_label.setText(self.moving_arrows("‹", -1))
+
+    def moving_arrows(self, arrow, direction):
+        """
+        Bonus animation - a row of arrows like "›  ›  ›  ›". Every few timer ticks they move one place
+        in the direction of the heat (direction 1 = to the right, -1 = to the left).
+        """
+        shift = (self.animation_tick // ARROW_TICKS) % 3
+        text = ""
+        for place in range(ARROW_CELLS):
+            if (place - direction * shift) % 3 == 0:
+                text += arrow
+            else:
+                text += " "
+        return text
 
     def set_inputs_enabled(self, enabled):
         self.left_slider.setEnabled(enabled)
         self.right_slider.setEnabled(enabled)
+        self.left_material_combo.setEnabled(enabled)
+        self.right_material_combo.setEnabled(enabled)
         self.left_mass_field.setEnabled(enabled)
         self.right_mass_field.setEnabled(enabled)
-        self.left_heat_capacity_field.setEnabled(enabled)
-        self.right_heat_capacity_field.setEnabled(enabled)
+        # the heat capacity can be typed only for a "Custom" material
+        self.left_heat_capacity_field.setEnabled(enabled and self.left_material_combo.currentData() is None)
+        self.right_heat_capacity_field.setEnabled(enabled and self.right_material_combo.currentData() is None)
         self.conductivity_field.setEnabled(enabled)
 
     def open_graph_window(self):
@@ -356,6 +472,15 @@ class HeatTransfer(QWidget):
         field.setAlignment(Qt.AlignCenter)
         field.setMinimumWidth(150)
         return field
+
+    def create_material_combo(self):
+        material_combo = QComboBox()
+        for material_name in MATERIALS:
+            material_combo.addItem(material_name, MATERIALS[material_name])
+        material_combo.setMinimumWidth(150)
+        material_combo.setToolTip("Choose a material to use its real heat capacity,\n"
+                                  "or \"Custom\" to type any value")
+        return material_combo
 
     def create_temperature_field(self, temperature):
         field = self.create_number_field(MIN_TEMPERATURE, MAX_TEMPERATURE, temperature, 1, " °C", 0.1)
