@@ -8,6 +8,8 @@ from PySide6.QtWidgets import (
     QGridLayout, QHBoxLayout, QVBoxLayout,
 )
 
+from About import About
+
 # the folder of this file - so style.qss and the images are found no matter where we run from
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -23,6 +25,9 @@ class HeatTransfer(QWidget):
         self.setWindowIcon(QIcon(os.path.join(BASE_DIR, "images", "icon.png")))
         self.setObjectName("mainWindow")
         self.setAttribute(Qt.WA_StyledBackground, True)  # lets style.qss paint the window background
+
+        # the other windows - created the first time they are opened
+        self.about_window = None
 
         self.setupUI()
 
@@ -86,6 +91,7 @@ class HeatTransfer(QWidget):
 
         self.graphs_button = QPushButton("Graphs")
         self.about_button = QPushButton("About")
+        self.about_button.clicked.connect(self.open_about_window)
 
         buttons_layout = QVBoxLayout()
         buttons_layout.setSpacing(10)
@@ -141,6 +147,15 @@ class HeatTransfer(QWidget):
         main_layout.addWidget(self.subtitle_label)
         main_layout.addWidget(self.card)
         main_layout.addLayout(status_layout)
+
+    # ---------------- the other windows ----------------
+
+    def open_about_window(self):
+        if self.about_window is None:
+            self.about_window = About()
+        self.about_window.show()
+        self.about_window.raise_()
+        self.about_window.activateWindow()
 
     # ---------------- small helpers that build the widgets ----------------
 
