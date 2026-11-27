@@ -1,0 +1,312 @@
+/* ================= Heat Transfer - one style file for all the windows ================= */
+
+QWidget {
+    font-family: "Segoe UI";
+    font-size: 13px;
+    color: #1f2937;
+}
+
+/* ---------- window backgrounds: warm (hot) to cool (cold) gradient ---------- */
+QWidget#mainWindow,
+QWidget#graphWindow,
+QWidget#aboutWindow {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                                stop:0 #fff1e6, stop:0.5 #fdf9f6, stop:1 #e8f0ff);
+}
+
+/* ---------- white "card" panels ---------- */
+QFrame#card {
+    background-color: rgba(255, 255, 255, 220);
+    border: 1px solid #ece6df;
+    border-radius: 16px;
+}
+
+/* ---------- titles and labels ---------- */
+QLabel#title {
+    font-size: 26px;
+    font-weight: bold;
+    color: #1f2937;
+}
+
+QLabel#subtitle,
+QLabel#hint {
+    color: #6b7280;
+    font-size: 12px;
+}
+
+QLabel#fieldLabel {
+    color: #4b5563;
+    font-weight: bold;
+}
+
+QLabel#sectionTitle {
+    font-size: 15px;
+    font-weight: bold;
+    color: #9a3412;
+}
+
+QLabel#statusLabel {
+    color: #374151;
+    font-size: 12px;
+}
+
+QLabel#timeLabel {
+    color: #1f2937;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+/* ---------- the two bodies (their color is set from the code) ---------- */
+QLabel#body {
+    background-color: #9ca3af;
+    border-radius: 14px;
+    border: 3px solid rgba(255, 255, 255, 190);
+    color: rgba(255, 255, 255, 230);
+    font-size: 15px;
+    font-weight: bold;
+}
+
+/* ---------- the conducting bar between the bodies ---------- */
+QFrame#heatBar {
+    border-radius: 9px;
+    border: 2px solid rgba(255, 255, 255, 200);
+    background-color: #9ca3af;
+}
+
+QLabel#flowArrows {
+    background: transparent;
+    color: #ffffff;
+    font-family: "Consolas";
+    font-size: 20px;
+    font-weight: bold;
+}
+
+QLabel#flowLabel {
+    color: #6b7280;
+    font-size: 12px;
+}
+
+/* ---------- number fields and lists ---------- */
+QDoubleSpinBox,
+QComboBox {
+    background-color: #ffffff;
+    border: 1px solid #d6d3d1;
+    border-radius: 6px;
+    padding: 4px 6px;
+    min-height: 20px;
+    selection-background-color: #fed7aa;
+    selection-color: #1f2937;
+}
+
+QDoubleSpinBox:hover,
+QComboBox:hover {
+    border: 1px solid #fb923c;
+}
+
+QDoubleSpinBox:focus,
+QComboBox:focus {
+    border: 1px solid #ea580c;
+}
+
+QDoubleSpinBox:disabled,
+QComboBox:disabled {
+    background-color: #f3f4f6;
+    color: #9ca3af;
+    border: 1px solid #e5e7eb;
+}
+
+/* the small up / down buttons of the number fields */
+QDoubleSpinBox::up-button,
+QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 20px;
+    border: none;
+    background: transparent;
+}
+
+QDoubleSpinBox::up-button {
+    subcontrol-position: top right;
+    border-top-right-radius: 6px;
+}
+
+QDoubleSpinBox::down-button {
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: 6px;
+}
+
+QDoubleSpinBox::up-button:hover,
+QDoubleSpinBox::down-button:hover {
+    background-color: #ffedd5;
+}
+
+QDoubleSpinBox::up-arrow {
+    image: url(images/arrow_up.png);
+    width: 10px;
+    height: 10px;
+}
+
+QDoubleSpinBox::down-arrow {
+    image: url(images/arrow_down.png);
+    width: 10px;
+    height: 10px;
+}
+
+QDoubleSpinBox::up-arrow:disabled,
+QDoubleSpinBox::down-arrow:disabled {
+    image: none;
+}
+
+/* the temperature can only be changed with the slider - so its field looks "read only" (no buttons) */
+QDoubleSpinBox#temperatureField {
+    background-color: #fff7ed;
+    border: 1px dashed #fdba74;
+    font-weight: bold;
+    color: #7c2d12;
+}
+
+QDoubleSpinBox#temperatureField::up-button,
+QDoubleSpinBox#temperatureField::down-button {
+    width: 0px;
+}
+
+QDoubleSpinBox#temperatureField::up-arrow,
+QDoubleSpinBox#temperatureField::down-arrow {
+    image: none;
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 22px;
+    border: none;
+}
+
+QComboBox::down-arrow {
+    image: url(images/arrow_down.png);
+    width: 10px;
+    height: 10px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #ffffff;
+    border: 1px solid #d6d3d1;
+    selection-background-color: #ffedd5;
+    selection-color: #1f2937;
+}
+
+/* ---------- buttons ---------- */
+QPushButton {
+    background-color: #ffffff;
+    color: #9a3412;
+    border: 1px solid #fdba74;
+    border-radius: 8px;
+    padding: 7px 18px;
+    font-weight: bold;
+}
+
+QPushButton:hover {
+    background-color: #fff7ed;
+    border-color: #f97316;
+}
+
+QPushButton:pressed {
+    background-color: #ffedd5;
+}
+
+QPushButton#primary {
+    background-color: #ea580c;
+    color: #ffffff;
+    border: none;
+}
+
+QPushButton#primary:hover {
+    background-color: #c2410c;
+}
+
+/* the Start / Stop toggle button - green when ready, red while running */
+QPushButton#startButton {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #22c55e, stop:1 #15803d);
+    color: #ffffff;
+    border: none;
+    border-radius: 10px;
+    font-size: 16px;
+    padding: 10px 18px;
+}
+
+QPushButton#startButton:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #16a34a, stop:1 #166534);
+}
+
+QPushButton#startButton:checked {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ef4444, stop:1 #b91c1c);
+}
+
+QPushButton#startButton:checked:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #dc2626, stop:1 #991b1b);
+}
+
+/* ---------- vertical temperature sliders: black (0 °C) at the bottom, red (200 °C) at the top ---------- */
+QSlider:vertical {
+    min-width: 26px;
+}
+
+QSlider::groove:vertical {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ff0000, stop:1 #000000);
+    width: 8px;
+    border-radius: 4px;
+}
+
+QSlider::handle:vertical {
+    background: #ffffff;
+    border: 2px solid #374151;
+    height: 16px;
+    margin: 0px -6px;
+    border-radius: 9px;
+}
+
+QSlider::handle:vertical:hover {
+    border-color: #ea580c;
+}
+
+QSlider::handle:vertical:disabled {
+    border-color: #9ca3af;
+}
+
+/* ---------- check box ---------- */
+QCheckBox {
+    spacing: 6px;
+}
+
+/* ---------- graph window ---------- */
+QFrame#graphCard {
+    background-color: #ffffff;
+    border: 1px solid #ece6df;
+    border-radius: 12px;
+}
+
+/* ---------- About window ---------- */
+QLabel#aboutTitle {
+    font-size: 22px;
+    font-weight: bold;
+    color: #1f2937;
+}
+
+QLabel#aboutText {
+    color: #374151;
+    font-size: 13px;
+}
+
+QLabel#aboutName {
+    font-size: 15px;
+    font-weight: bold;
+    color: #9a3412;
+}
+
+QLabel#aboutPicture {
+    border-radius: 12px;
+}
+
+/* ---------- message boxes ---------- */
+QMessageBox {
+    background-color: #ffffff;
+}
